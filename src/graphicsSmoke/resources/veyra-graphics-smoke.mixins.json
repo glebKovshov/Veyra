@@ -10,6 +10,7 @@
     "GraphicsDeferredTargetCaptureMixin",
     "GraphicsDescriptorsMixin",
     "GraphicsShadowRouteMixin",
+    "GraphicsShadowPipelineMixin",
     "GraphicsTerrainTexturesMixin",
     "GraphicsImageLayoutMixin",
     "GraphicsShutdownMixin",

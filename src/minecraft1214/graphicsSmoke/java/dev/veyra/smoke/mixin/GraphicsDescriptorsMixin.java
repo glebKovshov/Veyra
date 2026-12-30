@@ -31,7 +31,6 @@ public abstract class GraphicsDescriptorsMixin {
         if (pipeline == null || !pipeline.getFragmentShader().getNamespace().equals("veyra")) return;
         var nativePipeline = ExtendedRenderPipeline.of(pipeline).getPipeline();
         if (nativePipeline == null) return;
-        dev.veyra.smoke.ShadowRouteEvidence.remember(nativePipeline, pipeline.getLocation().toString());
         var renderer = Renderer.getInstance();
         var boundFramebuffer = renderer.getBoundFramebuffer();
         var boundRenderPass = renderer.getBoundRenderPass();

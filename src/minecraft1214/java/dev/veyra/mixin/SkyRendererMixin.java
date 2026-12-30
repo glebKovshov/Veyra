@@ -43,7 +43,13 @@ public abstract class SkyRendererMixin {
                 });
                 veyra$horizonDistance = distance;
             }
-            original.call(veyra$horizon, type);
+            // Legacy VulkanMod draws from the currently bound buffer. Preserve vanilla's binding.
+            veyra$horizon.bind();
+            try {
+                original.call(veyra$horizon, type);
+            } finally {
+                buffer.bind();
+            }
         } else {
             veyra$releaseHorizon();
         }
