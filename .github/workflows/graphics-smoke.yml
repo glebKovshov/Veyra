@@ -6,6 +6,8 @@ on:
   pull_request:
     paths:
       - 'src/main/**'
+      - 'src/minecraft*/**'
+      - 'gradle/targets/**'
       - 'src/graphicsSmoke/**'
       - 'scripts/prepare_graphics_smoke.py'
       - 'scripts/lavapipe_feature_probe.c'
@@ -99,6 +101,11 @@ on:
 permissions:
   contents: read
 
+# Limit simultaneous Maven downloads, and do not spend runners on superseded PR revisions.
+concurrency:
+  group: graphics-smoke-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   lavapipe-feature-baseline:
     runs-on: ubuntu-24.04
@@ -138,8 +145,187 @@ jobs:
     needs: lavapipe-feature-baseline
     strategy:
       fail-fast: false
+      max-parallel: 12
       matrix:
+        minecraft: ['1.21.11']
         fixture: [compute-color-target, geometry-mrt, entity-mrt, entity-colortex-feedback, entity-vertex-execution, block-vertex-execution, damagedblock-vertex-execution, hand-vertex-execution, geometry-view-space, geometry-mid-texcoord, terrain-block-id, terrain-vertex-execution, terrain-vertex-varyings, custom-image-compute, graphics-custom-image, cloud-custom-image, basic-custom-image, entity-custom-image, composite-custom-image, compute-ssbo-only, compute-begin-stage, compute-setup-stage, compute-shadow-stage, begin-fragment-stage, storage-buffer-shadow, water-block-id, water-opaque-depth, water-color-inputs, normal-atlas, normal-atlas-animated, normal-entity, normal-entity-missing, specular-atlas, specular-entity, shadow-color-terrain, shadow-sunward-caster, shadow-color-mrt, shadow-color-entity, water-shadow-depth-terrain, water-shadow-depth-entity, water-post-shadow-inputs, custom-uniforms, cloud-colortex0, cloud-texture-inputs, cloud-model-view, current-rendered-item-id, glint-vertex-execution, glint-mrt-outputs, basic-vertex-execution, skybasic-vertex-execution, skytextured-stage-variants, beaconbeam-vertex-execution, weather-vertex-execution, particles-translucent-vertex-execution, textured-default-vertex-attributes, vanilla-baseline]
+        include:
+          - minecraft: '1.21'
+            fixture: entity-mrt
+          - minecraft: '1.21'
+            fixture: begin-fragment-stage
+          - minecraft: '1.21'
+            fixture: compute-color-target
+          - minecraft: '1.21'
+            fixture: compute-ssbo-only
+          - minecraft: '1.21'
+            fixture: cloud-model-view
+          - minecraft: '1.21'
+            fixture: normal-atlas-animated
+          - minecraft: '1.21'
+            fixture: water-shadow-depth-terrain
+          - minecraft: '1.21'
+            fixture: skybasic-vertex-execution
+          - minecraft: '1.21'
+            fixture: skytextured-stage-variants
+          - minecraft: '1.21'
+            fixture: entity-colortex-feedback
+          - minecraft: '1.21'
+            fixture: shadow-color-mrt
+          - minecraft: '1.21.1'
+            fixture: entity-mrt
+          - minecraft: '1.21.1'
+            fixture: begin-fragment-stage
+          - minecraft: '1.21.1'
+            fixture: compute-color-target
+          - minecraft: '1.21.1'
+            fixture: compute-ssbo-only
+          - minecraft: '1.21.1'
+            fixture: cloud-model-view
+          - minecraft: '1.21.1'
+            fixture: normal-atlas-animated
+          - minecraft: '1.21.1'
+            fixture: water-shadow-depth-terrain
+          - minecraft: '1.21.1'
+            fixture: skybasic-vertex-execution
+          - minecraft: '1.21.1'
+            fixture: skytextured-stage-variants
+          - minecraft: '1.21.1'
+            fixture: entity-colortex-feedback
+          - minecraft: '1.21.1'
+            fixture: shadow-color-mrt
+          - minecraft: '1.21.2'
+            fixture: entity-mrt
+          - minecraft: '1.21.2'
+            fixture: begin-fragment-stage
+          - minecraft: '1.21.2'
+            fixture: compute-color-target
+          - minecraft: '1.21.2'
+            fixture: compute-ssbo-only
+          - minecraft: '1.21.2'
+            fixture: cloud-model-view
+          - minecraft: '1.21.2'
+            fixture: normal-atlas-animated
+          - minecraft: '1.21.2'
+            fixture: water-shadow-depth-terrain
+          - minecraft: '1.21.2'
+            fixture: skybasic-vertex-execution
+          - minecraft: '1.21.2'
+            fixture: skytextured-stage-variants
+          - minecraft: '1.21.2'
+            fixture: entity-colortex-feedback
+          - minecraft: '1.21.2'
+            fixture: shadow-color-mrt
+          - minecraft: '1.21.3'
+            fixture: entity-mrt
+          - minecraft: '1.21.3'
+            fixture: begin-fragment-stage
+          - minecraft: '1.21.3'
+            fixture: compute-color-target
+          - minecraft: '1.21.3'
+            fixture: compute-ssbo-only
+          - minecraft: '1.21.3'
+            fixture: cloud-model-view
+          - minecraft: '1.21.3'
+            fixture: normal-atlas-animated
+          - minecraft: '1.21.3'
+            fixture: water-shadow-depth-terrain
+          - minecraft: '1.21.3'
+            fixture: skybasic-vertex-execution
+          - minecraft: '1.21.3'
+            fixture: skytextured-stage-variants
+          - minecraft: '1.21.3'
+            fixture: entity-colortex-feedback
+          - minecraft: '1.21.3'
+            fixture: shadow-color-mrt
+          - minecraft: '1.21.4'
+            fixture: entity-mrt
+          - minecraft: '1.21.4'
+            fixture: begin-fragment-stage
+          - minecraft: '1.21.4'
+            fixture: compute-color-target
+          - minecraft: '1.21.4'
+            fixture: compute-ssbo-only
+          - minecraft: '1.21.4'
+            fixture: cloud-model-view
+          - minecraft: '1.21.4'
+            fixture: normal-atlas-animated
+          - minecraft: '1.21.4'
+            fixture: water-shadow-depth-terrain
+          - minecraft: '1.21.4'
+            fixture: skybasic-vertex-execution
+          - minecraft: '1.21.4'
+            fixture: skytextured-stage-variants
+          - minecraft: '1.21.4'
+            fixture: entity-colortex-feedback
+          - minecraft: '1.21.4'
+            fixture: shadow-color-mrt
+          - minecraft: '1.21.5'
+            fixture: entity-mrt
+          - minecraft: '1.21.5'
+            fixture: begin-fragment-stage
+          - minecraft: '1.21.5'
+            fixture: compute-color-target
+          - minecraft: '1.21.5'
+            fixture: compute-ssbo-only
+          - minecraft: '1.21.5'
+            fixture: cloud-model-view
+          - minecraft: '1.21.5'
+            fixture: normal-atlas-animated
+          - minecraft: '1.21.5'
+            fixture: water-shadow-depth-terrain
+          - minecraft: '1.21.5'
+            fixture: skybasic-vertex-execution
+          - minecraft: '1.21.5'
+            fixture: skytextured-stage-variants
+          - minecraft: '1.21.5'
+            fixture: entity-colortex-feedback
+          - minecraft: '1.21.5'
+            fixture: shadow-color-mrt
+          - minecraft: '1.21.9'
+            fixture: entity-mrt
+          - minecraft: '1.21.9'
+            fixture: begin-fragment-stage
+          - minecraft: '1.21.9'
+            fixture: compute-color-target
+          - minecraft: '1.21.9'
+            fixture: compute-ssbo-only
+          - minecraft: '1.21.9'
+            fixture: cloud-model-view
+          - minecraft: '1.21.9'
+            fixture: normal-atlas-animated
+          - minecraft: '1.21.9'
+            fixture: water-shadow-depth-terrain
+          - minecraft: '1.21.9'
+            fixture: skybasic-vertex-execution
+          - minecraft: '1.21.9'
+            fixture: skytextured-stage-variants
+          - minecraft: '1.21.9'
+            fixture: entity-colortex-feedback
+          - minecraft: '1.21.9'
+            fixture: shadow-color-mrt
+          - minecraft: '1.21.10'
+            fixture: entity-mrt
+          - minecraft: '1.21.10'
+            fixture: begin-fragment-stage
+          - minecraft: '1.21.10'
+            fixture: compute-color-target
+          - minecraft: '1.21.10'
+            fixture: compute-ssbo-only
+          - minecraft: '1.21.10'
+            fixture: cloud-model-view
+          - minecraft: '1.21.10'
+            fixture: normal-atlas-animated
+          - minecraft: '1.21.10'
+            fixture: water-shadow-depth-terrain
+          - minecraft: '1.21.10'
+            fixture: skybasic-vertex-execution
+          - minecraft: '1.21.10'
+            fixture: skytextured-stage-variants
+          - minecraft: '1.21.10'
+            fixture: entity-colortex-feedback
+          - minecraft: '1.21.10'
+            fixture: shadow-color-mrt
     runs-on: ubuntu-24.04
     timeout-minutes: 26
     steps:
@@ -168,7 +354,9 @@ jobs:
         shell: bash
         run: |
           for attempt in 1 2 3; do
-            if ./gradlew --no-daemon graphicsSmokeClasses > gradle-resolve.log 2>&1; then
+            args=()
+            if [[ '${{ matrix.minecraft }}' != '1.21.11' ]]; then args+=('-PtargetMinecraft=${{ matrix.minecraft }}'); fi
+            if ./gradlew --no-daemon graphicsSmokeClasses "${args[@]}" > gradle-resolve.log 2>&1; then
               tail -n 3 gradle-resolve.log
               exit 0
             fi
@@ -180,7 +368,7 @@ jobs:
           exit 1
       - name: Prepare original validation world
         run: |
-          python3 scripts/prepare_graphics_smoke.py --fixture '${{ matrix.fixture }}'
+          python3 scripts/prepare_graphics_smoke.py --minecraft '${{ matrix.minecraft }}' --fixture '${{ matrix.fixture }}'
           printf '%s\n' 'khronos_validation.validate_sync = true' 'khronos_validation.enable_message_limit = false' > run-graphics-smoke/vk_layer_settings.txt
       - name: Launch Minecraft with software Vulkan
         shell: bash
@@ -195,11 +383,14 @@ jobs:
           export VK_ICD_FILENAMES="$(find /usr/share/vulkan/icd.d -name '*lvp*.json' -print -quit)"
           test -n "$VK_ICD_FILENAMES"
           vulkaninfo --summary > vulkan-device.txt 2>&1
-          extra_args=()
+          extra_args=('-PgraphicsSmokeOutputDir=build/reports/graphics-smoke')
+          if [[ '${{ matrix.minecraft }}' != '1.21.11' ]]; then
+            extra_args+=('-PtargetMinecraft=${{ matrix.minecraft }}')
+          fi
           if [[ '${{ matrix.fixture }}' == 'terrain-vertex-varyings' ]]; then
             extra_args+=('-PgraphicsSmokeComputeProbe=true')
           fi
-          if [[ '${{ matrix.fixture }}' =~ ^(custom-uniforms|compute-ssbo-only|compute-color-target|graphics-custom-image|water-color-inputs)$ ]]; then
+          if [[ '${{ matrix.minecraft }}' == '1.21.11' && '${{ matrix.fixture }}' =~ ^(custom-uniforms|compute-ssbo-only|compute-color-target|graphics-custom-image|water-color-inputs)$ ]]; then
             extra_args+=('-PgraphicsSmokeFailedReplacement=true' '-PgraphicsSmokePackSwitch=true')
           fi
           timeout 11m xvfb-run -a ./gradlew --no-daemon runGraphicsSmoke "${extra_args[@]}" 2>&1 | tee graphics-client.log
@@ -216,7 +407,7 @@ jobs:
           assert result['silentAudioBackend'] is True, 'Unattended clients must use a non-output audio backend'
           if '${{ matrix.fixture }}' == 'skybasic-vertex-execution':
               assert result['activeSkyHorizonPixels'] >= 1000, 'The shader sky must cover the horizon gap below the vanilla disc'
-          if '${{ matrix.fixture }}' in ('custom-uniforms', 'compute-ssbo-only', 'graphics-custom-image', 'water-color-inputs'):
+          if '${{ matrix.minecraft }}' == '1.21.11' and '${{ matrix.fixture }}' in ('custom-uniforms', 'compute-ssbo-only', 'graphics-custom-image', 'water-color-inputs'):
               assert result['failedReplacementPassed'] is True, 'Invalid replacement must retain the active pack and resource owners'
               assert result['packSwitchPassed'] is True, 'Switching to a distinct pack and back must restore rendering and storage allocation'
               assert result['nativeReadbackMagentaPixels'] > 10000, 'Native screenshot must preserve the active shader frame'
@@ -250,7 +441,7 @@ jobs:
               assert result['vertexPipelineStoresAndAtomicsEnabled'] is False, result
               assert result['skipReason']=='vertexPipelineStoresAndAtomics unavailable', result
               print('Storage-buffer shadow fixture skipped because this Vulkan device lacks vertexPipelineStoresAndAtomics')
-          elif result['status']!='skipped':
+          elif not (fixture in shadow_voxel_image_fixtures and result['status']=='skipped'):
               assert result['status']=='passed', result
           if fixture == 'normal-entity' and result['status']=='passed':
               assert result['activeMagentaPixels'] >= 100, result
@@ -282,8 +473,8 @@ jobs:
               assert re.search(r'Storage buffer evidence: pipeline=veyra:pipeline/shadow_entities/.*binding=1024 type=9 stages=.*global=false',text), 'Shadow entity SSBO descriptor was not bound'
               assert re.search(r'Storage buffer evidence: pipeline=veyra:pipeline/shaderpack/composite_.*binding=1024 type=9 stages=.*global=false',text), 'Post-pass SSBO descriptor was not bound'
           if '${{ matrix.fixture }}' == 'shadow-color-mrt':
-              entity_routes=re.findall(r'Framebuffer evidence: pipeline=veyra:pipeline/shadow_entities.*bound=MRT\[[^\]]*shadowcolor1',text)
-              assert len(entity_routes) >= 2, 'The entity shadow pipeline did not route through the MRT before and after shader-pack re-selection'
+              entity_routes=set(re.findall(r'Shadow MRT evidence: pipeline=veyra:pipeline/shadow_entities/\S+ route=(\d+) shadowcolor1=[0-9a-f]+',text))
+              assert len(entity_routes) >= 2, 'The entity shadow pipeline did not bind two distinct MRT framebuffers across shader-pack re-selection'
               assert result['shadowMrtReenabledPixels'] >= 2000, result
               print('Entity shadow MRT routes across re-selection:', len(entity_routes))
           if '${{ matrix.fixture }}' == 'terrain-vertex-varyings':
@@ -306,7 +497,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: graphics-smoke-evidence-${{ matrix.fixture }}
+          name: graphics-smoke-evidence-${{ matrix.minecraft }}-${{ matrix.fixture }}
           path: |
             build/reports/graphics-smoke/
             run-graphics-smoke/logs/

@@ -3315,10 +3315,7 @@ public final class VeyraRenderer {
             FrameUniforms frameUniforms = shaderPackFrameUniforms;
             GraphOrder graphOrder = new GraphOrder(graph.importExternal(
                     "veyra:compute-post-order", new Object()));
-            List<String> graphicsPrograms = framePlan.shaderPasses().stream()
-                    .map(ShaderPass::programName).toList();
-            List<ComputeProgramSequence.Event> events = ComputeProgramSequence.interleave(
-                    phase, computePrograms, graphicsPrograms);
+            List<ComputeProgramSequence.Event> events = framePlan.schedule().events(phase, computePrograms);
             Map<Integer, Identifier> computeTargets = framePlan.initialColorTargets();
             for (ComputeProgramSequence.Event event : events) {
                 if (event.kind() == ComputeProgramSequence.Kind.COMPUTE) {
@@ -3351,7 +3348,7 @@ public final class VeyraRenderer {
                 }
             }
             DepthSamplerState depthSamplerState = null;
-            if (framePlan.shaderPasses().stream().anyMatch(pass -> pass.program().usesDepthSampler())) {
+            if (framePlan.usesDepthSampler()) {
                 depthSampling = true;
                 depthSamplerState = prepareDepthSampler();
             }
@@ -3783,11 +3780,12 @@ public final class VeyraRenderer {
     }
 
     private static void ensureInitialDepthSnapshots(FramePlan plan, int width, int height) {
+        boolean needs1 = plan.usesDepth1Sampler();
+        boolean needs2 = plan.usesDepth2Sampler();
+        if (!needs1 && !needs2) return;
         GpuTexture depth = Renderer.getInstance().getMainPass().getDepthAttachment();
         if (!(depth instanceof VkGpuTexture vulkanDepth)) return;
         int format = vulkanDepth.getVulkanImage().format;
-        boolean needs1 = plan.shaderPasses().stream().anyMatch(pass -> pass.program().usesDepth1Sampler());
-        boolean needs2 = plan.shaderPasses().stream().anyMatch(pass -> pass.program().usesDepth2Sampler());
         if (needs1) initializeDepthHistory(depthTex1Snapshot, width, height, format);
         if (needs2) initializeDepthHistory(depthTex2Snapshot, width, height, format);
     }
@@ -6566,10 +6564,13 @@ public final class VeyraRenderer {
             TextureColorDistanceShaderAdapter.SamplerInputs samplerInputs =
                     TextureColorDistanceShaderAdapter.SamplerInputs.empty();
             try {
-                if (packVertexSource.isPresent()) {
+                boolean legacyPosition = SkyPipelineCompatibility.legacyPosition(original.getVertexShader().toString());
+                if (packVertexSource.isPresent() || legacyPosition) {
+                    // The old position shader exposes a single distance, unlike the modern sky interface.
+                    // Even fragment-only packs need the vertex bridge on this renderer generation.
                     String minecraftVertex = shaderManager.getShader(original.getVertexShader(), ShaderType.VERTEX);
                     BasicVertexShaderAdapter.AdaptedStage adaptedVertex = BasicVertexShaderAdapter.adaptStage(
-                            minecraftVertex, packVertexSource.get(), "gbuffers_skybasic",
+                            minecraftVertex, packVertexSource.orElse("#version 120\nvoid main() {}"), "gbuffers_skybasic",
                             skyBasicVertexFormat(original));
                     adaptedVertexSource = adaptedVertex.source();
                     boolean lightmapAvailable = original.getSamplers().contains("Sampler2");
@@ -6630,21 +6631,8 @@ public final class VeyraRenderer {
     }
 
     private static boolean isSkyBasicPipeline(RenderPipeline pipeline) {
-        if (pipeline == null) {
-            return false;
-        }
-        String location = pipeline.getLocation().getPath();
-        Identifier vertex = pipeline.getVertexShader();
-        Identifier fragment = pipeline.getFragmentShader();
-        return (location.equals("pipeline/sky")
-                    && vertex.equals(Identifier.withDefaultNamespace("core/sky"))
-                    && fragment.equals(Identifier.withDefaultNamespace("core/sky")))
-                || (location.equals("pipeline/stars")
-                    && vertex.equals(Identifier.withDefaultNamespace("core/stars"))
-                    && fragment.equals(Identifier.withDefaultNamespace("core/stars")))
-                || (location.equals("pipeline/sunrise_sunset")
-                    && vertex.equals(Identifier.withDefaultNamespace("core/position_color"))
-                    && fragment.equals(Identifier.withDefaultNamespace("core/position_color")));
+        return pipeline != null && SkyPipelineCompatibility.basic(pipeline.getLocation().getPath(),
+                pipeline.getVertexShader().toString(), pipeline.getFragmentShader().toString());
     }
 
     private static SkyPipelineSet compileSkyTexturedPipelines(ShaderPack pack) throws IOException {
@@ -6770,13 +6758,8 @@ public final class VeyraRenderer {
     }
 
     private static boolean isSkyTexturedPipeline(RenderPipeline pipeline) {
-        return pipeline != null
-                && (pipeline.getLocation().getPath().equals("pipeline/celestial")
-                        && pipeline.getVertexShader().equals(Identifier.withDefaultNamespace("core/position_tex"))
-                        && pipeline.getFragmentShader().equals(Identifier.withDefaultNamespace("core/position_tex"))
-                    || pipeline.getLocation().getPath().equals("pipeline/end_sky")
-                        && pipeline.getVertexShader().equals(Identifier.withDefaultNamespace("core/position_tex_color"))
-                        && pipeline.getFragmentShader().equals(Identifier.withDefaultNamespace("core/position_tex_color")));
+        return pipeline != null && SkyPipelineCompatibility.textured(pipeline.getLocation().getPath(),
+                pipeline.getVertexShader().toString(), pipeline.getFragmentShader().toString());
     }
 
     private static WorldBorderPipelineSet compileWorldBorderPipelines(ShaderPack pack) throws IOException {
@@ -8194,13 +8177,14 @@ public final class VeyraRenderer {
 
     /** Bind geometry color inputs, snapshotting any image that is also an output attachment. */
     public static boolean prepareGeometryColorSamplers(GraphicsPipeline pipeline, FragmentOutputs outputs,
+                                                       List<GeometrySamplerPlan.Binding<net.vulkanmod.vulkan.shader.descriptor.ImageDescriptor>> samplers,
                                                        boolean pipelineChanged) {
         Renderer renderer = Renderer.getInstance();
         boolean endedPass = false;
         if (pipelineChanged) geometryColorSnapshotSources.clear();
-        for (int index = 1; index <= MAX_COLORTEX_INDEX; index++) {
-            var descriptor = pipeline.getImageDescriptor(GeometryColorSamplers.samplerName(index));
-            if (descriptor == null) continue;
+        for (var sampler : samplers) {
+            int index = sampler.index();
+            var descriptor = sampler.descriptor();
             descriptor.setLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             descriptor.isReadOnlyLayout = false;
             var target = geometryColorTarget(index);
@@ -8730,7 +8714,19 @@ public final class VeyraRenderer {
     private record FramePlan(List<ShaderPass> shaderPasses, PostPass copyPass, Identifier copyInputTarget,
                              OrderedPostPassInput copyOrderInput,
                              Map<Integer, Identifier> initialColorTargets,
-                             Map<Integer, Identifier> outputColorTargets) implements AutoCloseable {
+                             Map<Integer, Identifier> outputColorTargets,
+                             ComputeProgramSequence.Schedule schedule,
+                             boolean usesDepthSampler, boolean usesDepth1Sampler,
+                             boolean usesDepth2Sampler) implements AutoCloseable {
+        private FramePlan(List<ShaderPass> shaderPasses, PostPass copyPass, Identifier copyInputTarget,
+                          OrderedPostPassInput copyOrderInput, Map<Integer, Identifier> initialColorTargets,
+                          Map<Integer, Identifier> outputColorTargets) {
+            this(shaderPasses, copyPass, copyInputTarget, copyOrderInput, initialColorTargets, outputColorTargets,
+                    new ComputeProgramSequence.Schedule(shaderPasses.stream().map(ShaderPass::programName).toList()),
+                    shaderPasses.stream().anyMatch(pass -> pass.program().usesDepthSampler()),
+                    shaderPasses.stream().anyMatch(pass -> pass.program().usesDepth1Sampler()),
+                    shaderPasses.stream().anyMatch(pass -> pass.program().usesDepth2Sampler()));
+        }
         @Override
         public void close() {
             shaderPasses.forEach(shaderPass -> VeyraPostUniforms.close(shaderPass.pass()));

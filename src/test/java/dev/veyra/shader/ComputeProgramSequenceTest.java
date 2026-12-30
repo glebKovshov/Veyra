@@ -72,4 +72,18 @@ class ComputeProgramSequenceTest {
         assertEquals(List.of(ComputeProgramSequence.Event.compute("final")),
                 ComputeProgramSequence.interleave(ShaderPassPhase.COMPOSITE, List.of("final"), List.of()));
     }
+    @Test
+    void framePlanScheduleReusesEventsAndInvalidatesOnComputeChanges() {
+        var schedule = new ComputeProgramSequence.Schedule(List.of("composite", "composite", "final"));
+        var computes = new java.util.ArrayList<>(List.of("composite", "final"));
+        var events = schedule.events(ShaderPassPhase.COMPOSITE, computes);
+        org.junit.jupiter.api.Assertions.assertSame(events,
+                schedule.events(ShaderPassPhase.COMPOSITE, List.copyOf(computes)));
+        computes.remove("final");
+        var changed = schedule.events(ShaderPassPhase.COMPOSITE, computes);
+        org.junit.jupiter.api.Assertions.assertNotSame(events, changed);
+        assertEquals(ComputeProgramSequence.interleave(ShaderPassPhase.COMPOSITE, computes,
+                List.of("composite", "composite", "final")), changed);
+        assertEquals(2, changed.getLast().graphicsIndex());
+    }
 }

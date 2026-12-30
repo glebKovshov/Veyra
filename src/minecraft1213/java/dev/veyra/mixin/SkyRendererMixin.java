@@ -87,7 +87,13 @@ public abstract class SkyRendererMixin {
                 VertexBuffer.unbind();
                 veyra$horizonDistance = distance;
             }
-            original.call(veyra$horizon, modelView, projection, program);
+            // drawWithShader assumes the buffer is bound by its caller. Restore the sky disc binding.
+            veyra$horizon.bind();
+            try {
+                original.call(veyra$horizon, modelView, projection, program);
+            } finally {
+                buffer.bind();
+            }
         } else {
             veyra$releaseHorizon();
         }

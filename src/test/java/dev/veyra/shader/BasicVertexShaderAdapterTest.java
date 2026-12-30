@@ -281,6 +281,74 @@ class BasicVertexShaderAdapterTest {
     }
 
     @Test
+    void bridgesLegacyPositionSkyAndStarsWithoutExportingTheOldDistance() throws IOException {
+        String nativeVertex = """
+                #version 150
+                in vec3 Position;
+                uniform mat4 ProjMat;
+                uniform mat4 ModelViewMat;
+                uniform int FogShape;
+                out float vertexDistance;
+                void main() {
+                    gl_Position = ProjMat * ModelViewMat * vec4(Position, 1.0);
+                    vertexDistance = length(Position);
+                }
+                """;
+        String vertex = """
+                #version 120
+                varying vec4 glColor;
+                void main() {
+                    gl_Position = ftransform();
+                    glColor = gl_Color;
+                }
+                """;
+        for (var format : new BasicVertexShaderAdapter.Format[] {
+                BasicVertexShaderAdapter.Format.SKY, BasicVertexShaderAdapter.Format.STARS }) {
+            var adapted = BasicVertexShaderAdapter.adaptStage(nativeVertex, vertex, "gbuffers_skybasic", format);
+            String source = adapted.source();
+            assertTrue(source.contains("float vertexDistance;"), source);
+            assertFalse(source.contains("out float vertexDistance;"), source);
+            assertTrue(source.contains("uniform vec4 ColorModulator;"), source);
+            assertTrue(source.contains("vertexColor = ColorModulator;"), source);
+            assertTrue(source.contains("#define TextureMat mat4(1.0)"), source);
+            assertTrue(source.contains(format == BasicVertexShaderAdapter.Format.SKY
+                    ? "sphericalVertexDistance = length(Position);" : "sphericalVertexDistance = 0.0;"), source);
+            assertTrue(source.contains("veyraShaderPackMain();"), source);
+        }
+        var passthrough = BasicVertexShaderAdapter.adaptStage(nativeVertex, "#version 120\nvoid main() {}",
+                "gbuffers_skybasic", BasicVertexShaderAdapter.Format.SKY);
+        assertTrue(passthrough.source().contains("veyraMinecraftSkyMain();"));
+        assertTrue(passthrough.varyings().containsKey("vertexColor"));
+    }
+
+    @Test
+    void usesIdentityTextureMatrixOnlyWhenLegacySkyDoesNotBindIt() throws IOException {
+        String vertex = """
+                #version 120
+                void main() { gl_Position = ftransform() + gl_TextureMatrix[0] * gl_MultiTexCoord0; }
+                """;
+        String legacy = """
+                #version 150
+                in vec3 Position;
+                in vec2 UV0;
+                uniform mat4 ProjMat;
+                uniform mat4 ModelViewMat;
+                out vec2 texCoord0;
+                void main() {
+                    gl_Position = ProjMat * ModelViewMat * vec4(Position, 1.0);
+                    texCoord0 = UV0;
+                }
+                """;
+        var format = BasicVertexShaderAdapter.Format.SKY_TEXTURED;
+        String oldSource = BasicVertexShaderAdapter.adaptStage(legacy, vertex, "gbuffers_skytextured", format).source();
+        assertTrue(oldSource.contains("#define TextureMat mat4(1.0)"), oldSource);
+        String modernSource = BasicVertexShaderAdapter.adaptStage(
+                legacy.replace("uniform mat4 ProjMat;", "uniform mat4 ProjMat;\nuniform mat4 TextureMat;"),
+                vertex, "gbuffers_skytextured", format).source();
+        assertFalse(modernSource.contains("#define TextureMat mat4(1.0)"), modernSource);
+    }
+
+    @Test
     void suppliesMinecraftFogBlockWhenTheNativeSkyVertexShaderDoesNotImportIt() throws IOException {
         String vertex = """
                 #version 120

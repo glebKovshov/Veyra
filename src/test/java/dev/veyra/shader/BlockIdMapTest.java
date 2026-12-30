@@ -59,4 +59,33 @@ class BlockIdMapTest {
 
         assertEquals(31, map.id("minecraft:oak_log", Map.of(), java.util.Set.of("minecraft:logs")));
     }
+    @Test
+    void missingPredicateDoesNotThrowAndFallsBackInSourceOrder() {
+        BlockIdMap map = BlockIdMap.parse("""
+                block.3 = %minecraft:logs:axis=y
+                block.4 = minecraft:oak_log:axis=x
+                block.5 = minecraft:oak_log
+                block.6 = %minecraft:logs
+                """);
+        assertEquals(5, map.id("oak_log", Map.of(), java.util.Set.of("minecraft:logs")));
+        assertEquals(6, map.id("birch_log", Map.of(), java.util.Set.of("minecraft:logs")));
+        assertEquals(3, map.id("birch_log", Map.of("axis", "y"), java.util.Set.of("minecraft:logs")));
+        assertEquals(4, map.id("oak_log", Map.of("axis", "x"), java.util.Set.of("minecraft:logs")));
+    }
+
+    @Test
+    void indexedSelectorsPreserveExplicitUnmappedAndMappingIdentity() {
+        String source = """
+                block.-1 = minecraft:stone
+                block.12 = minecraft:stone minecraft:dirt
+                block.13 = %minecraft:rocks
+                """;
+        BlockIdMap map = BlockIdMap.parse(source);
+        assertEquals(-1, map.id("stone", Map.of(), java.util.Set.of("minecraft:rocks")));
+        assertEquals(12, map.id("dirt", Map.of()));
+        assertEquals(13, map.id("granite", Map.of(), java.util.Set.of("minecraft:rocks")));
+        org.junit.jupiter.api.Assertions.assertTrue(map.sameMappings(BlockIdMap.parse(source)));
+        org.junit.jupiter.api.Assertions.assertFalse(map.sameMappings(BlockIdMap.parse("block.12=dirt")));
+        assertEquals(4, map.size());
+    }
 }

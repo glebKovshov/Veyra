@@ -1482,10 +1482,12 @@ public record ShaderPack(Path path, String name, String shaderDirectory,
         }
         ShaderPackStorageBufferProperties storageBufferProperties = readStorageBufferProperties();
         boolean computeUsesStorageImage = false;
+        Map<Integer, ColorTargetSettings> colorSettings = computeFiles.isEmpty() ? Map.of()
+                : readColorTargetSettings(1, 1, 16384);
         for (String file : computeFiles) {
             String source = readComputeStage(file).orElseThrow();
             ShaderPackImageBindings.prepare(file, source, properties); // Validate image numeric types too.
-            var shader = ComputeShaderAdapter.adapt(file, source, properties, readColorTargetSettings(1, 1, 16384));
+            var shader = ComputeShaderAdapter.adapt(file, source, properties, colorSettings);
             boolean hasStorageImage = shader.resources().stream()
                     .anyMatch(ComputeShaderAdapter.OpaqueResource::storageImage);
             var storageBuffers = ShaderPackStorageBuffers.validateForVulkanParser(

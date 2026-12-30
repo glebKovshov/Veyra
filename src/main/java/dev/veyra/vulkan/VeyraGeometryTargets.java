@@ -2,6 +2,8 @@ package dev.veyra.vulkan;
 
 import dev.veyra.shader.FragmentOutputs;
 import dev.veyra.shader.GeometryBlendSettings;
+import dev.veyra.shader.GeometryColorSamplers;
+import dev.veyra.shader.GeometrySamplerPlan;
 import dev.veyra.shader.VeyraRenderer;
 import dev.veyra.shader.VeyraShadowRenderer;
 import dev.veyra.mixin.accessor.RendererFramebufferAccessor;
@@ -12,6 +14,7 @@ import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.framebuffer.Framebuffer;
 import net.vulkanmod.vulkan.framebuffer.RenderPass;
 import net.vulkanmod.vulkan.shader.GraphicsPipeline;
+import net.vulkanmod.vulkan.shader.descriptor.ImageDescriptor;
 import net.vulkanmod.vulkan.texture.VulkanImage;
 
 import java.util.ArrayList;
@@ -26,7 +29,7 @@ import static org.lwjgl.vulkan.VK10.*;
 
 /** Routes registered geometry programs without changing vanilla/offscreen pipeline targets. */
 public final class VeyraGeometryTargets {
-    private static final Map<GraphicsPipeline, FragmentOutputs> layouts = new IdentityHashMap<>();
+    private static final Map<GraphicsPipeline, GeometryRoute> routes = new IdentityHashMap<>();
     private static final Map<GraphicsPipeline, GeometryBlendSettings> blends = new IdentityHashMap<>();
     private static final Set<GraphicsPipeline> terrainInputs = Collections.newSetFromMap(new IdentityHashMap<>());
     private static final Set<GraphicsPipeline> specularInputs = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -52,7 +55,8 @@ public final class VeyraGeometryTargets {
             throw new IllegalStateException("Sparse geometry output masks require Vulkan independentBlend support.");
         if (!VeyraDeviceFeatures.independentBlendEnabled && layout.targets().size() > 1 && !blend.targets().isEmpty())
             throw new IllegalStateException("Per-buffer geometry blend properties require Vulkan independentBlend support.");
-        layouts.put(pipeline, layout);
+        routes.put(pipeline, new GeometryRoute(layout, GeometrySamplerPlan.collect(
+                index -> pipeline.getImageDescriptor(GeometryColorSamplers.samplerName(index)))));
         blends.put(pipeline, blend);
         shadowPipelines.remove(pipeline);
         if (terrainPipeline) terrainInputs.add(pipeline);
@@ -62,7 +66,10 @@ public final class VeyraGeometryTargets {
         register(pipeline, layout, blend, false);
         shadowPipelines.add(pipeline);
     }
-    public static FragmentOutputs layout(GraphicsPipeline pipeline) { return layouts.get(pipeline); }
+    public static FragmentOutputs layout(GraphicsPipeline pipeline) {
+        GeometryRoute route = routes.get(pipeline);
+        return route == null ? null : route.outputs();
+    }
     public static GeometryBlendSettings blend(GraphicsPipeline pipeline) { return blends.get(pipeline); }
     public static boolean isShadowPipeline(GraphicsPipeline pipeline) { return shadowPipelines.contains(pipeline); }
     static boolean shouldBindTerrainShadowSampler(boolean terrain, boolean shadowPass) { return terrain && !shadowPass; }
@@ -71,12 +78,13 @@ public final class VeyraGeometryTargets {
     public static void registerOpaqueDepthInput(GraphicsPipeline pipeline) { opaqueDepthInputs.add(pipeline); }
     public static boolean hasOpaqueDepthInputs() { return !opaqueDepthInputs.isEmpty(); }
     public static void unregister(GraphicsPipeline pipeline) {
-        layouts.remove(pipeline); blends.remove(pipeline); terrainInputs.remove(pipeline);
+        routes.remove(pipeline); blends.remove(pipeline); terrainInputs.remove(pipeline);
         specularInputs.remove(pipeline); shadowPipelines.remove(pipeline); opaqueDepthInputs.remove(pipeline);
     }
 
     public static void beforeBind(GraphicsPipeline pipeline) {
-        FragmentOutputs layout = layouts.get(pipeline);
+        GeometryRoute route = routes.get(pipeline);
+        FragmentOutputs layout = route == null ? null : route.outputs();
         boolean terrain = terrainInputs.contains(pipeline);
         VeyraShadowRenderer.bindTerrainShadowColor(pipeline);
         VeyraShadowRenderer.bindTerrainOpaqueDepth(pipeline);
@@ -111,40 +119,43 @@ public final class VeyraGeometryTargets {
         if (scene == null) throw new IllegalStateException("Geometry color targets require an active scene render pass.");
         boolean pipelineChanged = renderer.getBoundPipeline() != pipeline;
         if (layout.sceneOnly()) {
-            boolean endedForSampling = VeyraRenderer.prepareGeometryColorSamplers(pipeline, layout, pipelineChanged);
+            boolean endedForSampling = VeyraRenderer.prepareGeometryColorSamplers(pipeline, layout, route.samplers(), pipelineChanged);
             if (bound instanceof VeyraMrtFramebuffer || endedForSampling) resumeScene(renderer);
             return;
         }
-        List<VulkanImage> colors = new ArrayList<>();
+        List<VulkanImage> colors = new ArrayList<>(layout.targets().size());
         for (int target : layout.targets()) colors.add(target == 0 ? scene.getColorAttachment() : VeyraRenderer.geometryColorAttachment(target));
         VulkanImage depth = scene.getDepthAttachment();
-        if (!hasMatchingDimensions(colors.stream().map(VeyraGeometryTargets::extent).toList(), extent(depth))) {
+        if (!hasMatchingImageDimensions(colors, depth)) {
             if (bound instanceof VeyraMrtFramebuffer) resumeScene(renderer);
-            boolean endedForSampling = VeyraRenderer.prepareGeometryColorSamplers(pipeline, layout, pipelineChanged);
+            boolean endedForSampling = VeyraRenderer.prepareGeometryColorSamplers(pipeline, layout, route.samplers(), pipelineChanged);
             if (endedForSampling) resumeScene(renderer);
             warnIncompatibleDimensions(layout, colors, depth);
             return;
         }
-        VeyraRenderer.prepareGeometryColorSamplers(pipeline, layout, pipelineChanged);
-        Key key = new Key(List.copyOf(colors), depth);
-        VeyraMrtFramebuffer framebuffer = framebuffers.computeIfAbsent(key,
-                ignored -> new VeyraMrtFramebuffer(key.colors(), key.depth()));
+        VeyraRenderer.prepareGeometryColorSamplers(pipeline, layout, route.samplers(), pipelineChanged);
+        VeyraMrtFramebuffer framebuffer = framebufferFor(colors, depth);
         beginPreservingDynamicState(renderer, framebuffer.renderPass(), framebuffer);
         shadowRouteActive = false;
     }
 
-    private static AttachmentExtent extent(VulkanImage image) {
-        return image == null ? null : new AttachmentExtent(image.width, image.height);
+    private static boolean hasMatchingImageDimensions(List<VulkanImage> colors, VulkanImage depth) {
+        return AttachmentDimensions.matches(colors, depth, image -> image.width, image -> image.height);
     }
 
     static boolean hasMatchingDimensions(List<AttachmentExtent> colors, AttachmentExtent depth) {
-        if (colors.isEmpty() || colors.getFirst() == null) return false;
-        AttachmentExtent expected = colors.getFirst();
-        if (expected.width() <= 0 || expected.height() <= 0) return false;
-        for (AttachmentExtent color : colors) {
-            if (!expected.equals(color)) return false;
+        return AttachmentDimensions.matches(colors, depth, AttachmentExtent::width, AttachmentExtent::height);
+    }
+
+    private static VeyraMrtFramebuffer framebufferFor(List<VulkanImage> colors, VulkanImage depth) {
+        // The temporary list is only used for lookup. Keep an immutable key on cache misses.
+        VeyraMrtFramebuffer framebuffer = framebuffers.get(new Key(colors, depth));
+        if (framebuffer == null) {
+            Key owned = new Key(List.copyOf(colors), depth);
+            framebuffer = new VeyraMrtFramebuffer(owned.colors(), owned.depth());
+            framebuffers.put(owned, framebuffer);
         }
-        return depth == null || expected.equals(depth);
+        return framebuffer;
     }
 
     private static void warnIncompatibleDimensions(FragmentOutputs layout, List<VulkanImage> colors, VulkanImage depth) {
@@ -169,9 +180,7 @@ public final class VeyraGeometryTargets {
         if (shadow == null) throw new IllegalStateException("The shaderpack shadow framebuffer is unavailable.");
         List<VulkanImage> colors = new ArrayList<>(layout.targets().size());
         for (int target : layout.targets()) colors.add(VeyraShadowRenderer.shadowColorAttachment(target));
-        Key key = new Key(List.copyOf(colors), shadow.getDepthAttachment());
-        VeyraMrtFramebuffer framebuffer = framebuffers.computeIfAbsent(key,
-                ignored -> new VeyraMrtFramebuffer(key.colors(), key.depth()));
+        VeyraMrtFramebuffer framebuffer = framebufferFor(colors, shadow.getDepthAttachment());
         beginPreservingDynamicState(renderer, framebuffer.renderPass(), framebuffer);
         shadowRouteActive = true;
     }
@@ -237,6 +246,8 @@ public final class VeyraGeometryTargets {
         lastIncompatibleExtentWarning = null;
     }
 
+    private record GeometryRoute(FragmentOutputs outputs,
+                                 List<GeometrySamplerPlan.Binding<ImageDescriptor>> samplers) { }
     record AttachmentExtent(int width, int height) { }
     private record Key(List<VulkanImage> colors, VulkanImage depth) { }
 }

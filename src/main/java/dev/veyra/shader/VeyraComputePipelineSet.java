@@ -11,8 +11,11 @@ import org.lwjgl.vulkan.VkCommandBuffer;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.lwjgl.vulkan.VK10.*;
@@ -22,6 +25,10 @@ public final class VeyraComputePipelineSet implements AutoCloseable {
     private final VeyraComputeResources resources;
     private final List<Dispatch> stages;
     private final int shadowMapResolution;
+    private final Map<String, List<Dispatch>> dispatchesByProgram;
+    private final Map<ShaderPassPhase, List<String>> postPrograms;
+    private final List<String> beginPrograms, shadowPrograms, setupPrograms;
+    private final List<Dispatch> shadowCompositeStages;
     private boolean closed;
 
     private VeyraComputePipelineSet(VeyraComputeResources resources, List<Dispatch> stages,
@@ -29,6 +36,32 @@ public final class VeyraComputePipelineSet implements AutoCloseable {
         this.resources = resources;
         this.stages = List.copyOf(stages);
         this.shadowMapResolution = shadowMapResolution;
+        Map<String, List<Dispatch>> grouped = new LinkedHashMap<>();
+        Map<ShaderPassPhase, LinkedHashSet<String>> post = new EnumMap<>(ShaderPassPhase.class);
+        Set<String> begin = new LinkedHashSet<>(), shadow = new LinkedHashSet<>(), setup = new LinkedHashSet<>();
+        List<Dispatch> shadowComposite = new ArrayList<>();
+        for (Dispatch stage : this.stages) {
+            String name = stage.programName();
+            String file = stage.stageProgram() + ".csh";
+            grouped.computeIfAbsent(name, key -> new ArrayList<>()).add(stage);
+            if (isBeginComputeFile(file)) begin.add(name);
+            if (isPreShadowComputeFile(file)) shadow.add(name);
+            else if (isShadowComputeFile(name + ".csh")) shadowComposite.add(stage);
+            else if (isSetupComputeFile(file)) setup.add(name);
+            else {
+                ShaderPassPhase phase = ShaderPassPhase.forProgram(name);
+                post.computeIfAbsent(phase, key -> new LinkedHashSet<>()).add(name);
+            }
+        }
+        grouped.replaceAll((key, entries) -> List.copyOf(entries));
+        dispatchesByProgram = Map.copyOf(grouped);
+        Map<ShaderPassPhase, List<String>> names = new EnumMap<>(ShaderPassPhase.class);
+        post.forEach((phase, entries) -> names.put(phase, List.copyOf(entries)));
+        postPrograms = Map.copyOf(names);
+        beginPrograms = List.copyOf(begin);
+        shadowPrograms = List.copyOf(shadow);
+        setupPrograms = List.copyOf(setup);
+        shadowCompositeStages = List.copyOf(shadowComposite);
     }
 
     public static VeyraComputePipelineSet compile(ShaderPack pack) throws IOException {
@@ -44,10 +77,12 @@ public final class VeyraComputePipelineSet implements AutoCloseable {
         ShaderPackStorageBufferProperties storageBufferProperties = pack.readStorageBufferProperties();
         VeyraStorageBufferResources storageBuffers = VeyraStorageBufferResources.active();
         List<ComputeShaderAdapter.AdaptedStage> adapted = new ArrayList<>(files.size());
+        Map<Integer, ColorTargetSettings> colorSettings = files.isEmpty() ? Map.of()
+                : pack.readColorTargetSettings(1, 1, 16384);
         for (String file : files) {
             String source = pack.readComputeStage(file)
                     .orElseThrow(() -> new IOException("The pack no longer contains " + file + "."));
-            adapted.add(ComputeShaderAdapter.adapt(file, source, properties, pack.readColorTargetSettings(1, 1, 16384)));
+            adapted.add(ComputeShaderAdapter.adapt(file, source, properties, colorSettings));
         }
 
         Set<String> graphicsImageNames = new LinkedHashSet<>();
@@ -179,41 +214,26 @@ public final class VeyraComputePipelineSet implements AutoCloseable {
                     VK_ACCESS_SHADER_WRITE_BIT,
                     VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
         }
-        dispatch(stages.stream().filter(stage -> isShadowComputeFile(stage.programName() + ".csh")).toList(),
+        dispatch(shadowCompositeStages,
                 renderWidth, renderHeight);
     }
 
     /** Returns the active post-compute program names in Iris pass order. */
     public List<String> programNames(ShaderPassPhase phase) {
         ensureOpen();
-        LinkedHashSet<String> names = new LinkedHashSet<>();
-        for (Dispatch stage : stages) {
-            if (isPreShadowComputeFile(stage.stageProgram() + ".csh")
-                    || isShadowComputeFile(stage.programName() + ".csh")
-                    || isSetupComputeFile(stage.stageProgram() + ".csh")) continue;
-            if (ShaderPassPhase.forProgram(stage.programName()) == phase) names.add(stage.programName());
-        }
-        return List.copyOf(names);
+        return postPrograms.getOrDefault(phase, List.of());
     }
 
     /** Returns begin compute programs in pass/component order for dispatch before the shadow map. */
     public List<String> beginProgramNames() {
         ensureOpen();
-        LinkedHashSet<String> names = new LinkedHashSet<>();
-        for (Dispatch stage : stages) {
-            if (isBeginComputeFile(stage.stageProgram() + ".csh")) names.add(stage.programName());
-        }
-        return List.copyOf(names);
+        return beginPrograms;
     }
 
     /** Returns Iris' pre-shadow compute family in its original component order. */
     public List<String> shadowProgramNames() {
         ensureOpen();
-        LinkedHashSet<String> names = new LinkedHashSet<>();
-        for (Dispatch stage : stages) {
-            if (isPreShadowComputeFile(stage.stageProgram() + ".csh")) names.add(stage.programName());
-        }
-        return List.copyOf(names);
+        return shadowPrograms;
     }
 
     /** Dispatches shadow compute once per frame using Iris' square shadow-map dimensions. */
@@ -235,11 +255,7 @@ public final class VeyraComputePipelineSet implements AutoCloseable {
     /** Returns setup compute programs in pass/component order for one-time pipeline initialization. */
     public List<String> setupProgramNames() {
         ensureOpen();
-        LinkedHashSet<String> names = new LinkedHashSet<>();
-        for (Dispatch stage : stages) {
-            if (isSetupComputeFile(stage.stageProgram() + ".csh")) names.add(stage.programName());
-        }
-        return List.copyOf(names);
+        return setupPrograms;
     }
 
     /** Dispatches setup programs once after the compute pipeline is installed or resized. */
@@ -253,14 +269,13 @@ public final class VeyraComputePipelineSet implements AutoCloseable {
 
     public boolean hasShadowComputeStages() {
         ensureOpen();
-        return stages.stream().anyMatch(stage -> isPreShadowComputeFile(stage.stageProgram() + ".csh")
-                || isShadowComputeFile(stage.programName() + ".csh"));
+        return !shadowPrograms.isEmpty() || !shadowCompositeStages.isEmpty();
     }
 
     /** Dispatches the component sequence attached to a single Iris post-processing program. */
     public void dispatchProgram(String programName, int renderWidth, int renderHeight) {
         ensureOpen();
-        dispatch(stages.stream().filter(stage -> stage.programName().equals(programName)).toList(),
+        dispatch(dispatchesByProgram.getOrDefault(programName, List.of()),
                 renderWidth, renderHeight);
     }
 

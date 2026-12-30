@@ -47,6 +47,8 @@ final class BasicVertexShaderAdapter {
             "(?m)^[\\t ]*(?:layout\\s*\\([^)]*\\)\\s*)?(?:(?:flat|smooth|noperspective)\\s+)*"
                     + "(?:attribute|in)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*;"
                     + "[\\t ]*(?://[^\\r\\n]*)?(?:\\r?\\n|$)");
+    private static final Pattern LEGACY_SKY_DISTANCE = Pattern.compile(
+            "(?m)^[\\t ]*out\\s+float\\s+vertexDistance\\s*;");
     private static final Pattern MAIN = Pattern.compile("\\bvoid\\s+main\\s*\\(\\s*\\)");
     private static final Pattern BASE_OUTPUT = Pattern.compile(
             "(?m)^([\\t ]*)(?:(?:layout\\s*\\([^)]*\\)\\s*)?)(?:(flat|smooth|noperspective)\\s+)?"
@@ -109,6 +111,14 @@ final class BasicVertexShaderAdapter {
         StringBuilder extensions = new StringBuilder();
         pack.extensions().forEach(extension -> extensions.append(extension).append('\n'));
         String base = minecraftSource.substring(0, version.end()) + extensions + minecraftSource.substring(version.end());
+        // The pre-1.21.6 position vertex exposes only vertexDistance and keeps ColorModulator in
+        // its fragment stage. The generated bridge must supply its own color and both distances.
+        String maskedBase = ShaderSource.maskBlockAndLineComments(base);
+        Matcher legacyDistance = LEGACY_SKY_DISTANCE.matcher(maskedBase);
+        boolean legacySkyPosition = (format == Format.SKY || format == Format.STARS) && legacyDistance.find();
+        if (legacySkyPosition) {
+            base = base.substring(0, legacyDistance.start()) + "float vertexDistance;" + base.substring(legacyDistance.end());
+        }
         base = patchBaseOutputs(base, pack.outputs(), programName, format);
         MainFunction baseMain = findMain(base, "Minecraft's " + format.name().toLowerCase() + " vertex shader");
         String nativeMainName = switch (format) {
@@ -126,10 +136,20 @@ final class BasicVertexShaderAdapter {
             case LEASH -> leashMain();
             case LIGHTNING -> lightningMain();
             case WEATHER, SIGN_TEXT, SIGN_TEXT_FULLBRIGHT -> weatherMain();
-            default -> skyMain(format);
+            default -> skyMain(format, legacySkyPosition);
         };
 
         String bridge = nativeInputBridge(format);
+        if (legacySkyPosition && !ShaderSource.declaresVariable(maskedBase, "ColorModulator")) {
+            bridge = "uniform vec4 ColorModulator;\n" + bridge;
+        }
+        // Pre-1.21.6 sky stages do not bind a texture matrix. Their sky UV transform is identity.
+        // Do not introduce a second declaration if native dynamic transforms already supply it.
+        if ((isSkyFormat(format) || format == Format.SKY_TEXTURED || format == Format.SKY_TEXTURED_COLOR)
+                && !ShaderSource.declaresVariable(maskedBase, "TextureMat")
+                && !maskedBase.contains("dynamictransforms.glsl")) {
+            bridge = "#define TextureMat mat4(1.0)\n" + bridge;
+        }
         return new AdaptedStage(base + "\n" + pack.outputDeclarations() + bridge + pack.uniformBridge()
                 + renameMain(pack.source(), "veyraShaderPackMain", programName)
                 + "\n" + generatedMain, effectiveOutputs(pack.outputs(), format), pack.usesNoiseSampler(),
@@ -527,7 +547,7 @@ final class BasicVertexShaderAdapter {
                 """;
     }
 
-    private static String skyMain(Format format) {
+    private static String skyMain(Format format, boolean legacySkyPosition) {
         String initializeColor = switch (format) {
             case SKY, STARS -> "vertexColor = ColorModulator; ";
             case SKY_TEXTURED -> "vertexColor = vec4(1.0); ";
@@ -535,7 +555,9 @@ final class BasicVertexShaderAdapter {
             default -> "";
         };
         // Weather and glint keep the fog distances their vanilla shaders compute.
-        String initializeDistances = format == Format.STARS || format == Format.SUNRISE_SUNSET
+        String initializeDistances = legacySkyPosition && format == Format.SKY
+                ? "sphericalVertexDistance = length(Position); cylindricalVertexDistance = length(Position.xz); "
+                : format == Format.STARS || format == Format.SUNRISE_SUNSET
                 || isTextureFormat(format) && format != Format.WEATHER && format != Format.GLINT
                 ? "sphericalVertexDistance = 0.0; cylindricalVertexDistance = 0.0; " : "";
         return "void main() { veyraMinecraftSkyMain(); " + initializeColor + initializeDistances

@@ -95,9 +95,10 @@ public final class VkGpuDevice implements GpuDevice, VeyraShaderCache {
             throw new IllegalStateException("Could not preprocess " + pipeline.getLocation(), failure);
         }
 
-        vertex = stripIoLocations(vertex);
-        FragmentOutputs outputs = FragmentOutputs.hide(stripIoLocations(fragment));
-        fragment = outputs.source();
+        var linked = dev.veyra.shader.LegacyStageInterfaces.link(vertex, fragment);
+        vertex = dev.veyra.shader.LegacyStageInterfaces.stripIoLocations(linked.vertex());
+        var outputs = dev.veyra.shader.LegacyStageInterfaces.hideFragmentOutputs(linked.fragment());
+        fragment = dev.veyra.shader.LegacyStageInterfaces.stripIoLocations(outputs.source());
 
         VertexFormat format = pipeline.getVertexFormat();
         GraphicsPipeline nativePipeline;
@@ -142,55 +143,6 @@ public final class VkGpuDevice implements GpuDevice, VeyraShaderCache {
             @Override public boolean containsUniform(String uniform) { return program.getUniform(uniform) != null; }
             @Override public boolean isValid() { return true; }
         };
-    }
-
-    private static final java.util.regex.Pattern IO_LOCATION = java.util.regex.Pattern.compile(
-            "layout\\s*\\(\\s*location\\s*=\\s*\\d+\\s*\\)\\s*(?=(?:(?:flat|smooth|noperspective|centroid)\\s+)*(?:in|out)\\b)");
-    private static final java.util.regex.Pattern FRAGMENT_OUTPUT = java.util.regex.Pattern.compile(
-            "(?m)^[\\t ]*(?:layout\\s*\\(\\s*location\\s*=\\s*(\\d+)\\s*\\)\\s*)?out\\s+(\\w+)\\s+(\\w+)\\s*;[\\t ]*\\r?\\n?");
-
-    // The 0.6.7 parser reads every layout qualifier as a uniform block; interface variables link by name.
-    private static String stripIoLocations(String source) { return IO_LOCATION.matcher(source).replaceAll(""); }
-
-    /**
-     * Fragment outputs kept away from the 0.6.7 parser, which accepts a single output, and declared
-     * again with their locations after its header.
-     */
-    private record FragmentOutputs(String source, List<String> declarations) {
-        static FragmentOutputs hide(String fragment) {
-            var matcher = FRAGMENT_OUTPUT.matcher(fragment);
-            java.util.Set<Integer> explicit = new java.util.HashSet<>();
-            while (matcher.find()) if (matcher.group(1) != null) explicit.add(Integer.parseInt(matcher.group(1)));
-            matcher.reset();
-            List<String> declarations = new java.util.ArrayList<>();
-            StringBuilder hidden = new StringBuilder(fragment.length());
-            int next = 0;
-            while (matcher.find()) {
-                int location;
-                if (matcher.group(1) != null) location = Integer.parseInt(matcher.group(1));
-                else {
-                    while (explicit.contains(next)) next++;
-                    location = next++;
-                }
-                declarations.add("layout(location = " + location + ") out " + matcher.group(2) + " " + matcher.group(3) + ";\n");
-                matcher.appendReplacement(hidden, "");
-            }
-            matcher.appendTail(hidden);
-            return new FragmentOutputs(hidden.toString(), List.copyOf(declarations));
-        }
-
-        String restore(String parsed) {
-            if (declarations.isEmpty()) return parsed;
-            // After the version and extension lines the parser writes first.
-            int insert = 0;
-            for (String line : parsed.split("\n", -1)) {
-                String trimmed = line.trim();
-                if (!(trimmed.startsWith("#version") || trimmed.startsWith("#extension") || trimmed.isEmpty())) break;
-                insert += line.length() + 1;
-            }
-            insert = Math.min(insert, parsed.length());
-            return parsed.substring(0, insert) + String.join("", declarations) + parsed.substring(insert);
-        }
     }
 
     /**
