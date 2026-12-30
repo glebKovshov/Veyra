@@ -75,32 +75,22 @@ final class GlslPreprocessor {
                               Map<String, String> environment) { }
 
     /**
-     * Adapters and validation preprocess the same program sources repeatedly while a pack is selected.
-     * Photon alone has well over a hundred stages, each preprocessed under several macro sets, so the cache is
-     * bounded by output size rather than a small entry count that a large pack would cycle through.
+     * Adapters and validation preprocess the same shader sources repeatedly. Keep both retained
+     * source keys and their processed output bounded, including packs with large inactive branches.
      */
-    private static final int PROCESS_CACHE_SIZE = 1024;
-    private static final long PROCESS_CACHE_CHARS = 48L * 1024 * 1024;
-    private static long processedChars;
-    private static final Map<ProcessKey, String> PROCESSED = java.util.Collections.synchronizedMap(
-            new LinkedHashMap<>(PROCESS_CACHE_SIZE, 0.75F, true) {
-                @Override
-                protected boolean removeEldestEntry(Map.Entry<ProcessKey, String> eldest) {
-                    if (size() > PROCESS_CACHE_SIZE || processedChars > PROCESS_CACHE_CHARS) {
-                        processedChars -= eldest.getValue().length();
-                        return true;
-                    }
-                    return false;
-                }
-            });
+    private static final ShaderPreprocessCache<ProcessKey> PROCESSED =
+            new ShaderPreprocessCache<>(1024, 48L * 1024 * 1024);
 
     static String process(String file, String source, Map<String, String> additionalMacros) throws IOException {
-        ProcessKey key = new ProcessKey(file, source, Map.copyOf(additionalMacros), environment());
+        // Compile using the same snapshots as the cache key, even if biome registration changes meanwhile.
+        Map<String, String> macroSnapshot = additionalMacros.isEmpty() ? Map.of()
+                : java.util.Collections.unmodifiableMap(new LinkedHashMap<>(additionalMacros));
+        ProcessKey key = new ProcessKey(file, source, macroSnapshot, environment());
         String cached = PROCESSED.get(key);
         if (cached != null) return cached;
         // The preprocessor keeps one empty line per skipped conditional line: 84% of a Photon particle stage is
         // whitespace (39k lines, 2k of code), and every adapter regex would otherwise rescan it.
-        String processed = dropBlankLines(processUncached(file, source, additionalMacros));
+        String processed = dropBlankLines(processUncached(file, source, key.additionalMacros(), key.environment()));
         // 'sampler' is an ordinary identifier in OpenGL GLSL (Photon names parameters so) but a type keyword in
         // Vulkan GLSL; desktop GLSL has no 'sampler' type, so renaming every such token keeps the pack's meaning.
         processed = VULKAN_SAMPLER_KEYWORD.matcher(processed).replaceAll("veyra_sampler");
@@ -110,10 +100,7 @@ final class GlslPreprocessor {
         processed = collapseMultilineLayouts(processed);
         // Geometry and post-pass adapters route vec4 fragment outputs only.
         if (FRAGMENT_STAGE.matcher(file).find()) processed = NarrowFragmentOutputs.widen(processed);
-        synchronized (PROCESSED) {
-            String previous = PROCESSED.put(key, processed);
-            processedChars += processed.length() - (previous == null ? 0 : previous.length());
-        }
+        PROCESSED.put(key, processed, source.length());
         return processed;
     }
 
@@ -133,14 +120,14 @@ final class GlslPreprocessor {
         return compact.toString();
     }
 
-    private static String processUncached(String file, String source, Map<String, String> additionalMacros)
-            throws IOException {
+    private static String processUncached(String file, String source, Map<String, String> additionalMacros,
+                                          Map<String, String> environment) throws IOException {
         if (source.contains(MARKER)) throw new IOException(file + ": reserved preprocessor marker in source.");
         List<String> directives = new ArrayList<>();
         Matcher matcher = DIRECTIVE.matcher(ShaderSource.maskBlockAndLineComments(source));
         StringBuilder encoded = new StringBuilder();
         int end = 0;
-        Map<String, String> macros = environment();
+        Map<String, String> macros = new LinkedHashMap<>(environment);
         macros.putAll(additionalMacros);
         while (matcher.find()) {
             encoded.append(source, end, matcher.start());
