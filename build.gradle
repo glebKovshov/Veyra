@@ -792,8 +792,6 @@ if (project.minecraft_version in ['1.21.1', '1.21.2', '1.21.3', '1.21.4', '1.21.
             }
             if (legacyTarget && name == 'graphicsSmoke') {
                 filter { line -> line
-                        .replace('import net.vulkanmod.vulkan.shader.DescriptorSets;', '')
-                        .replace('@Mixin(value=DescriptorSets.class,remap=false)', '@Mixin(targets="net.vulkanmod.vulkan.shader.Pipeline$DescriptorSets",remap=false)')
                         .replace('.getWindow().handle()', '.getWindow().getWindow()')
                         .replace('button.onPress(null)', 'button.onPress()')
                         .replace('veyra$loseSurfaceOnce(VkSurfaceCapabilitiesKHR capabilities,', 'veyra$loseSurfaceOnce(')
@@ -802,7 +800,13 @@ if (project.minecraft_version in ['1.21.1', '1.21.2', '1.21.3', '1.21.4', '1.21.
                         .replace('new Buffer(', 'dev.veyra.vulkan.VeyraStorageDescriptor.createBuffer(')
                         .replace('nativePipeline.getBuffers()', 'dev.veyra.vulkan.VeyraUniformBlocks.buffers(nativePipeline)')
                         .replace('pipeline.getImageDescriptor(', 'dev.veyra.vulkan.LegacyImageDescriptors.find(pipeline.getImageDescriptors(), ')
-                        .replace('client.level.dimensionType().cloudHeight().orElse(192)', 'client.level.effects().getCloudHeight()')
+                        .replace('client.level.dimensionType().cloudHeight().orElse(192)', 'client.level.effects().getCloudHeight()') }
+            }
+            if (legacyTarget && project.minecraft_version != '1.21.1' && name == 'graphicsSmoke') {
+                // Only VulkanMod 0.5.x uses the nested descriptor class and LongBuffer handles.
+                filter { line -> line
+                        .replace('import net.vulkanmod.vulkan.shader.DescriptorSets;', '')
+                        .replace('@Mixin(value=DescriptorSets.class,remap=false)', '@Mixin(targets="net.vulkanmod.vulkan.shader.Pipeline$DescriptorSets",remap=false)')
                         .replace('@Accessor("sets") long[] sets();', '@Accessor("sets") java.nio.LongBuffer sets();')
                         .replace('long[] sets=pool.sets();', 'long[] sets=dev.veyra.smoke.LegacyShutdownDescriptors.copy(pool.sets());') }
             }

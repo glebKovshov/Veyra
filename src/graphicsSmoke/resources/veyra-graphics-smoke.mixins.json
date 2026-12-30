@@ -9,6 +9,7 @@
     "GraphicsFrameMixin",
     "GraphicsDeferredTargetCaptureMixin",
     "GraphicsDescriptorsMixin",
+    "GraphicsShadowRouteMixin",
     "GraphicsTerrainTexturesMixin",
     "GraphicsImageLayoutMixin",
     "GraphicsShutdownMixin",
