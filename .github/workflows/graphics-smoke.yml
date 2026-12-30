@@ -162,6 +162,10 @@ jobs:
             fixture: skybasic-vertex-execution
           - minecraft: '1.21'
             fixture: skytextured-stage-variants
+          - minecraft: '1.21'
+            fixture: entity-colortex-feedback
+          - minecraft: '1.21'
+            fixture: shadow-color-mrt
           - minecraft: '1.21.1'
             fixture: entity-mrt
           - minecraft: '1.21.1'
@@ -180,6 +184,10 @@ jobs:
             fixture: skybasic-vertex-execution
           - minecraft: '1.21.1'
             fixture: skytextured-stage-variants
+          - minecraft: '1.21.1'
+            fixture: entity-colortex-feedback
+          - minecraft: '1.21.1'
+            fixture: shadow-color-mrt
           - minecraft: '1.21.2'
             fixture: entity-mrt
           - minecraft: '1.21.2'
@@ -198,6 +206,10 @@ jobs:
             fixture: skybasic-vertex-execution
           - minecraft: '1.21.2'
             fixture: skytextured-stage-variants
+          - minecraft: '1.21.2'
+            fixture: entity-colortex-feedback
+          - minecraft: '1.21.2'
+            fixture: shadow-color-mrt
           - minecraft: '1.21.3'
             fixture: entity-mrt
           - minecraft: '1.21.3'
@@ -216,6 +228,10 @@ jobs:
             fixture: skybasic-vertex-execution
           - minecraft: '1.21.3'
             fixture: skytextured-stage-variants
+          - minecraft: '1.21.3'
+            fixture: entity-colortex-feedback
+          - minecraft: '1.21.3'
+            fixture: shadow-color-mrt
           - minecraft: '1.21.4'
             fixture: entity-mrt
           - minecraft: '1.21.4'
@@ -234,6 +250,10 @@ jobs:
             fixture: skybasic-vertex-execution
           - minecraft: '1.21.4'
             fixture: skytextured-stage-variants
+          - minecraft: '1.21.4'
+            fixture: entity-colortex-feedback
+          - minecraft: '1.21.4'
+            fixture: shadow-color-mrt
           - minecraft: '1.21.5'
             fixture: entity-mrt
           - minecraft: '1.21.5'
@@ -252,6 +272,10 @@ jobs:
             fixture: skybasic-vertex-execution
           - minecraft: '1.21.5'
             fixture: skytextured-stage-variants
+          - minecraft: '1.21.5'
+            fixture: entity-colortex-feedback
+          - minecraft: '1.21.5'
+            fixture: shadow-color-mrt
           - minecraft: '1.21.9'
             fixture: entity-mrt
           - minecraft: '1.21.9'
@@ -270,6 +294,10 @@ jobs:
             fixture: skybasic-vertex-execution
           - minecraft: '1.21.9'
             fixture: skytextured-stage-variants
+          - minecraft: '1.21.9'
+            fixture: entity-colortex-feedback
+          - minecraft: '1.21.9'
+            fixture: shadow-color-mrt
           - minecraft: '1.21.10'
             fixture: entity-mrt
           - minecraft: '1.21.10'
@@ -288,6 +316,10 @@ jobs:
             fixture: skybasic-vertex-execution
           - minecraft: '1.21.10'
             fixture: skytextured-stage-variants
+          - minecraft: '1.21.10'
+            fixture: entity-colortex-feedback
+          - minecraft: '1.21.10'
+            fixture: shadow-color-mrt
     runs-on: ubuntu-24.04
     timeout-minutes: 26
     steps:

@@ -8177,13 +8177,14 @@ public final class VeyraRenderer {
 
     /** Bind geometry color inputs, snapshotting any image that is also an output attachment. */
     public static boolean prepareGeometryColorSamplers(GraphicsPipeline pipeline, FragmentOutputs outputs,
+                                                       List<GeometrySamplerPlan.Binding<net.vulkanmod.vulkan.shader.descriptor.ImageDescriptor>> samplers,
                                                        boolean pipelineChanged) {
         Renderer renderer = Renderer.getInstance();
         boolean endedPass = false;
         if (pipelineChanged) geometryColorSnapshotSources.clear();
-        for (int index = 1; index <= MAX_COLORTEX_INDEX; index++) {
-            var descriptor = pipeline.getImageDescriptor(GeometryColorSamplers.samplerName(index));
-            if (descriptor == null) continue;
+        for (var sampler : samplers) {
+            int index = sampler.index();
+            var descriptor = sampler.descriptor();
             descriptor.setLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             descriptor.isReadOnlyLayout = false;
             var target = geometryColorTarget(index);
