@@ -13,6 +13,28 @@ final class ComputeProgramSequence {
         static Event graphics(String name, int index) { return new Event(Kind.GRAPHICS, name, index); }
     }
 
+    /** A frame plan is immutable; only its compute-program list can change on pipeline replacement. */
+    static final class Schedule {
+        private final List<String> graphicsPrograms;
+        private ShaderPassPhase cachedPhase;
+        private List<String> cachedComputePrograms;
+        private List<Event> cachedEvents;
+
+        Schedule(List<String> graphicsPrograms) {
+            this.graphicsPrograms = List.copyOf(graphicsPrograms);
+        }
+
+        List<Event> events(ShaderPassPhase phase, List<String> computePrograms) {
+            if (cachedPhase != phase || !computePrograms.equals(cachedComputePrograms)) {
+                List<String> snapshot = List.copyOf(computePrograms);
+                cachedEvents = interleave(phase, snapshot, graphicsPrograms);
+                cachedComputePrograms = snapshot;
+                cachedPhase = phase;
+            }
+            return cachedEvents;
+        }
+    }
+
     private ComputeProgramSequence() { }
 
     static List<Event> interleave(ShaderPassPhase phase, List<String> computePrograms,

@@ -27,10 +27,24 @@ public final class BlockIdMap {
     private static volatile BlockIdMap active = EMPTY;
 
     private final List<Selector> selectors;
+    private final Map<String, List<Selector>> directSelectors;
+    private final List<Selector> tagSelectors;
     private final Map<BlockState, Integer> stateIdCache = new ConcurrentHashMap<>();
 
     private BlockIdMap(List<Selector> selectors) {
         this.selectors = List.copyOf(selectors);
+        Map<String, List<Selector>> direct = new LinkedHashMap<>();
+        List<Selector> tags = new ArrayList<>();
+        for (Selector selector : selectors) {
+            if (selector.tagId() == null) {
+                direct.computeIfAbsent(selector.blockId(), key -> new ArrayList<>()).add(selector);
+            } else {
+                tags.add(selector);
+            }
+        }
+        direct.replaceAll((key, entries) -> List.copyOf(entries));
+        directSelectors = Map.copyOf(direct);
+        tagSelectors = List.copyOf(tags);
     }
 
     public static BlockIdMap active() {
@@ -79,20 +93,21 @@ public final class BlockIdMap {
 
     private int resolve(BlockState state) {
         String blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
+        // A cache miss only examines selectors for this block, then tag selectors.
+        List<Selector> direct = directSelectors.getOrDefault(blockId, List.of());
+        if (direct.isEmpty() && tagSelectors.isEmpty()) return UNMAPPED;
         Map<String, String> stateProperties = new LinkedHashMap<>();
         for (Property<?> property : state.getValues().keySet()) {
             stateProperties.put(property.getName(), propertyValue(state, property));
         }
-        int directId = id(blockId, stateProperties, Set.of());
-        if (directId != UNMAPPED) return directId;
-        Set<String> tags = new LinkedHashSet<>();
-        for (Selector selector : selectors) {
-            if (selector.tagId() != null && state.is(TagKey.create(
-                    Registries.BLOCK, Identifier.parse(selector.tagId())))) {
-                tags.add(selector.tagId());
-            }
+        for (Selector selector : direct) {
+            if (selector.matches(blockId, stateProperties)) return selector.id();
         }
-        return id(blockId, stateProperties, tags);
+        for (Selector selector : tagSelectors) {
+            if (selector.matches(blockId, stateProperties) && state.is(TagKey.create(
+                    Registries.BLOCK, Identifier.parse(selector.tagId())))) return selector.id();
+        }
+        return UNMAPPED;
     }
 
     /** Pure lookup helper for selector tests and diagnostics. */
@@ -104,11 +119,11 @@ public final class BlockIdMap {
     public int id(String namespacedBlock, Map<String, String> stateProperties, Set<String> tags) {
         String normalized = normalize(namespacedBlock);
         // Iris 1.8+ gives an individual block/state mapping priority over a matching tag.
-        for (Selector selector : selectors) {
-            if (selector.tagId() == null && selector.matches(normalized, stateProperties)) return selector.id();
+        for (Selector selector : directSelectors.getOrDefault(normalized, List.of())) {
+            if (selector.matches(normalized, stateProperties)) return selector.id();
         }
-        for (Selector selector : selectors) {
-            if (selector.tagId() != null && selector.matches(normalized, stateProperties)
+        for (Selector selector : tagSelectors) {
+            if (selector.matches(normalized, stateProperties)
                     && tags.contains(selector.tagId())) return selector.id();
         }
         return UNMAPPED;
@@ -180,7 +195,8 @@ public final class BlockIdMap {
         private boolean matches(String candidateBlock, Map<String, String> candidateProperties) {
             if (blockId != null && !blockId.equals(candidateBlock)) return false;
             for (Map.Entry<String, Set<String>> predicate : predicates.entrySet()) {
-                if (!predicate.getValue().contains(candidateProperties.get(predicate.getKey()))) return false;
+                String value = candidateProperties.get(predicate.getKey());
+                if (value == null || !predicate.getValue().contains(value)) return false;
             }
             return true;
         }

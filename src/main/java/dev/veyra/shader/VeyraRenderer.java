@@ -3315,10 +3315,7 @@ public final class VeyraRenderer {
             FrameUniforms frameUniforms = shaderPackFrameUniforms;
             GraphOrder graphOrder = new GraphOrder(graph.importExternal(
                     "veyra:compute-post-order", new Object()));
-            List<String> graphicsPrograms = framePlan.shaderPasses().stream()
-                    .map(ShaderPass::programName).toList();
-            List<ComputeProgramSequence.Event> events = ComputeProgramSequence.interleave(
-                    phase, computePrograms, graphicsPrograms);
+            List<ComputeProgramSequence.Event> events = framePlan.schedule().events(phase, computePrograms);
             Map<Integer, Identifier> computeTargets = framePlan.initialColorTargets();
             for (ComputeProgramSequence.Event event : events) {
                 if (event.kind() == ComputeProgramSequence.Kind.COMPUTE) {
@@ -3351,7 +3348,7 @@ public final class VeyraRenderer {
                 }
             }
             DepthSamplerState depthSamplerState = null;
-            if (framePlan.shaderPasses().stream().anyMatch(pass -> pass.program().usesDepthSampler())) {
+            if (framePlan.usesDepthSampler()) {
                 depthSampling = true;
                 depthSamplerState = prepareDepthSampler();
             }
@@ -3783,11 +3780,12 @@ public final class VeyraRenderer {
     }
 
     private static void ensureInitialDepthSnapshots(FramePlan plan, int width, int height) {
+        boolean needs1 = plan.usesDepth1Sampler();
+        boolean needs2 = plan.usesDepth2Sampler();
+        if (!needs1 && !needs2) return;
         GpuTexture depth = Renderer.getInstance().getMainPass().getDepthAttachment();
         if (!(depth instanceof VkGpuTexture vulkanDepth)) return;
         int format = vulkanDepth.getVulkanImage().format;
-        boolean needs1 = plan.shaderPasses().stream().anyMatch(pass -> pass.program().usesDepth1Sampler());
-        boolean needs2 = plan.shaderPasses().stream().anyMatch(pass -> pass.program().usesDepth2Sampler());
         if (needs1) initializeDepthHistory(depthTex1Snapshot, width, height, format);
         if (needs2) initializeDepthHistory(depthTex2Snapshot, width, height, format);
     }
@@ -8730,7 +8728,19 @@ public final class VeyraRenderer {
     private record FramePlan(List<ShaderPass> shaderPasses, PostPass copyPass, Identifier copyInputTarget,
                              OrderedPostPassInput copyOrderInput,
                              Map<Integer, Identifier> initialColorTargets,
-                             Map<Integer, Identifier> outputColorTargets) implements AutoCloseable {
+                             Map<Integer, Identifier> outputColorTargets,
+                             ComputeProgramSequence.Schedule schedule,
+                             boolean usesDepthSampler, boolean usesDepth1Sampler,
+                             boolean usesDepth2Sampler) implements AutoCloseable {
+        private FramePlan(List<ShaderPass> shaderPasses, PostPass copyPass, Identifier copyInputTarget,
+                          OrderedPostPassInput copyOrderInput, Map<Integer, Identifier> initialColorTargets,
+                          Map<Integer, Identifier> outputColorTargets) {
+            this(shaderPasses, copyPass, copyInputTarget, copyOrderInput, initialColorTargets, outputColorTargets,
+                    new ComputeProgramSequence.Schedule(shaderPasses.stream().map(ShaderPass::programName).toList()),
+                    shaderPasses.stream().anyMatch(pass -> pass.program().usesDepthSampler()),
+                    shaderPasses.stream().anyMatch(pass -> pass.program().usesDepth1Sampler()),
+                    shaderPasses.stream().anyMatch(pass -> pass.program().usesDepth2Sampler()));
+        }
         @Override
         public void close() {
             shaderPasses.forEach(shaderPass -> VeyraPostUniforms.close(shaderPass.pass()));
