@@ -3,13 +3,18 @@ package dev.veyra.mixin;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.vertex.VertexBuffer;
+import com.mojang.blaze3d.vertex.PoseStack;
 import dev.veyra.compat.RenderPipelines;
 import dev.veyra.shader.IrisSkyHorizon;
 import dev.veyra.shader.VeyraRenderer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.client.renderer.SkyRenderer;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -17,6 +22,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(SkyRenderer.class)
 public abstract class SkyRendererMixin {
+    @Shadow @Final private static ResourceLocation SUN_LOCATION;
+    @Shadow @Final private static ResourceLocation MOON_LOCATION;
     @Unique private VertexBuffer veyra$horizon;
     @Unique private int veyra$horizonDistance;
 
@@ -60,13 +67,26 @@ public abstract class SkyRendererMixin {
     private void veyra$beginSunStage(CallbackInfo ci) { VeyraRenderer.beginSkySunStage(); }
 
     @Inject(method = "renderSun", at = @At("RETURN"))
-    private void veyra$endSunStage(CallbackInfo ci) { VeyraRenderer.endSkyRenderStage(); }
+    private void veyra$endSunStage(float alpha, MultiBufferSource buffers, PoseStack pose, CallbackInfo ci) {
+        // 1.21.4 queues celestial vertices and flushes later, after the stage has changed.
+        try {
+            if (VeyraRenderer.isRenderingEnabled() && buffers instanceof MultiBufferSource.BufferSource batch) {
+                batch.endBatch(RenderType.celestial(SUN_LOCATION));
+            }
+        } finally { VeyraRenderer.endSkyRenderStage(); }
+    }
 
     @Inject(method = "renderMoon", at = @At("HEAD"))
     private void veyra$beginMoonStage(CallbackInfo ci) { VeyraRenderer.beginSkyMoonStage(); }
 
     @Inject(method = "renderMoon", at = @At("RETURN"))
-    private void veyra$endMoonStage(CallbackInfo ci) { VeyraRenderer.endSkyRenderStage(); }
+    private void veyra$endMoonStage(int phase, float alpha, MultiBufferSource buffers, PoseStack pose, CallbackInfo ci) {
+        try {
+            if (VeyraRenderer.isRenderingEnabled() && buffers instanceof MultiBufferSource.BufferSource batch) {
+                batch.endBatch(RenderType.celestial(MOON_LOCATION));
+            }
+        } finally { VeyraRenderer.endSkyRenderStage(); }
+    }
 
     @Inject(method = "renderEndSky", at = @At("HEAD"))
     private void veyra$beginEndSkyStage(CallbackInfo ci) { VeyraRenderer.beginSkyVoidStage(); }

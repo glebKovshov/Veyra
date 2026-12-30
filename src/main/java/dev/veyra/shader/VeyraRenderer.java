@@ -6564,10 +6564,13 @@ public final class VeyraRenderer {
             TextureColorDistanceShaderAdapter.SamplerInputs samplerInputs =
                     TextureColorDistanceShaderAdapter.SamplerInputs.empty();
             try {
-                if (packVertexSource.isPresent()) {
+                boolean legacyPosition = SkyPipelineCompatibility.legacyPosition(original.getVertexShader().toString());
+                if (packVertexSource.isPresent() || legacyPosition) {
+                    // The old position shader exposes a single distance, unlike the modern sky interface.
+                    // Even fragment-only packs need the vertex bridge on this renderer generation.
                     String minecraftVertex = shaderManager.getShader(original.getVertexShader(), ShaderType.VERTEX);
                     BasicVertexShaderAdapter.AdaptedStage adaptedVertex = BasicVertexShaderAdapter.adaptStage(
-                            minecraftVertex, packVertexSource.get(), "gbuffers_skybasic",
+                            minecraftVertex, packVertexSource.orElse("#version 120\nvoid main() {}"), "gbuffers_skybasic",
                             skyBasicVertexFormat(original));
                     adaptedVertexSource = adaptedVertex.source();
                     boolean lightmapAvailable = original.getSamplers().contains("Sampler2");
@@ -6628,21 +6631,8 @@ public final class VeyraRenderer {
     }
 
     private static boolean isSkyBasicPipeline(RenderPipeline pipeline) {
-        if (pipeline == null) {
-            return false;
-        }
-        String location = pipeline.getLocation().getPath();
-        Identifier vertex = pipeline.getVertexShader();
-        Identifier fragment = pipeline.getFragmentShader();
-        return (location.equals("pipeline/sky")
-                    && vertex.equals(Identifier.withDefaultNamespace("core/sky"))
-                    && fragment.equals(Identifier.withDefaultNamespace("core/sky")))
-                || (location.equals("pipeline/stars")
-                    && vertex.equals(Identifier.withDefaultNamespace("core/stars"))
-                    && fragment.equals(Identifier.withDefaultNamespace("core/stars")))
-                || (location.equals("pipeline/sunrise_sunset")
-                    && vertex.equals(Identifier.withDefaultNamespace("core/position_color"))
-                    && fragment.equals(Identifier.withDefaultNamespace("core/position_color")));
+        return pipeline != null && SkyPipelineCompatibility.basic(pipeline.getLocation().getPath(),
+                pipeline.getVertexShader().toString(), pipeline.getFragmentShader().toString());
     }
 
     private static SkyPipelineSet compileSkyTexturedPipelines(ShaderPack pack) throws IOException {
@@ -6768,13 +6758,8 @@ public final class VeyraRenderer {
     }
 
     private static boolean isSkyTexturedPipeline(RenderPipeline pipeline) {
-        return pipeline != null
-                && (pipeline.getLocation().getPath().equals("pipeline/celestial")
-                        && pipeline.getVertexShader().equals(Identifier.withDefaultNamespace("core/position_tex"))
-                        && pipeline.getFragmentShader().equals(Identifier.withDefaultNamespace("core/position_tex"))
-                    || pipeline.getLocation().getPath().equals("pipeline/end_sky")
-                        && pipeline.getVertexShader().equals(Identifier.withDefaultNamespace("core/position_tex_color"))
-                        && pipeline.getFragmentShader().equals(Identifier.withDefaultNamespace("core/position_tex_color")));
+        return pipeline != null && SkyPipelineCompatibility.textured(pipeline.getLocation().getPath(),
+                pipeline.getVertexShader().toString(), pipeline.getFragmentShader().toString());
     }
 
     private static WorldBorderPipelineSet compileWorldBorderPipelines(ShaderPack pack) throws IOException {

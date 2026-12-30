@@ -67,25 +67,25 @@ public abstract class SkyRendererMixin {
         LegacyDraws.beginProgramDraw(VanillaRenderTypes.sunriseSunset());
     }
 
-    @WrapOperation(method = RENDER_SKY, at = @At(value = "INVOKE", target = SET_SHADER, ordinal = 1))
-    private void veyra$routeCelestial(Supplier<ShaderInstance> shader, Operation<Void> original) {
-        original.call(shader);
-        LegacyDraws.beginProgramDraw(VanillaRenderTypes.celestial());
-    }
-
     // The sunrise strip, the sun and the moon are drawn from built meshes, in that order.
     @WrapOperation(method = RENDER_SKY, at = @At(value = "INVOKE", target = DRAW_MESH, ordinal = 1))
     private void veyra$drawSun(MeshData mesh, Operation<Void> original) {
         VeyraRenderer.beginSkySunStage();
-        try { original.call(mesh); }
-        finally { VeyraRenderer.endSkyRenderStage(); }
+        try {
+            // Vanilla shares one shader bind for both meshes. Route at the draw, after the stage changes.
+            LegacyDraws.beginProgramDraw(VanillaRenderTypes.celestial());
+            original.call(mesh);
+        } finally { VeyraRenderer.endSkyRenderStage(); }
     }
 
     @WrapOperation(method = RENDER_SKY, at = @At(value = "INVOKE", target = DRAW_MESH, ordinal = 2))
     private void veyra$drawMoon(MeshData mesh, Operation<Void> original) {
         VeyraRenderer.beginSkyMoonStage();
-        try { original.call(mesh); }
-        finally { VeyraRenderer.endSkyRenderStage(); }
+        try {
+            // Vanilla shares one shader bind for both meshes. Route at the draw, after the stage changes.
+            LegacyDraws.beginProgramDraw(VanillaRenderTypes.celestial());
+            original.call(mesh);
+        } finally { VeyraRenderer.endSkyRenderStage(); }
     }
 
     @WrapOperation(method = "renderEndSky", at = @At(value = "INVOKE", target = SET_SHADER))

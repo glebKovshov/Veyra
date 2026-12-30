@@ -158,6 +158,10 @@ jobs:
             fixture: normal-atlas-animated
           - minecraft: '1.21'
             fixture: water-shadow-depth-terrain
+          - minecraft: '1.21'
+            fixture: skybasic-vertex-execution
+          - minecraft: '1.21'
+            fixture: skytextured-stage-variants
           - minecraft: '1.21.1'
             fixture: entity-mrt
           - minecraft: '1.21.1'
@@ -172,6 +176,10 @@ jobs:
             fixture: normal-atlas-animated
           - minecraft: '1.21.1'
             fixture: water-shadow-depth-terrain
+          - minecraft: '1.21.1'
+            fixture: skybasic-vertex-execution
+          - minecraft: '1.21.1'
+            fixture: skytextured-stage-variants
           - minecraft: '1.21.2'
             fixture: entity-mrt
           - minecraft: '1.21.2'
@@ -186,6 +194,10 @@ jobs:
             fixture: normal-atlas-animated
           - minecraft: '1.21.2'
             fixture: water-shadow-depth-terrain
+          - minecraft: '1.21.2'
+            fixture: skybasic-vertex-execution
+          - minecraft: '1.21.2'
+            fixture: skytextured-stage-variants
           - minecraft: '1.21.3'
             fixture: entity-mrt
           - minecraft: '1.21.3'
@@ -200,6 +212,10 @@ jobs:
             fixture: normal-atlas-animated
           - minecraft: '1.21.3'
             fixture: water-shadow-depth-terrain
+          - minecraft: '1.21.3'
+            fixture: skybasic-vertex-execution
+          - minecraft: '1.21.3'
+            fixture: skytextured-stage-variants
           - minecraft: '1.21.4'
             fixture: entity-mrt
           - minecraft: '1.21.4'
@@ -214,6 +230,10 @@ jobs:
             fixture: normal-atlas-animated
           - minecraft: '1.21.4'
             fixture: water-shadow-depth-terrain
+          - minecraft: '1.21.4'
+            fixture: skybasic-vertex-execution
+          - minecraft: '1.21.4'
+            fixture: skytextured-stage-variants
           - minecraft: '1.21.5'
             fixture: entity-mrt
           - minecraft: '1.21.5'
@@ -228,6 +248,10 @@ jobs:
             fixture: normal-atlas-animated
           - minecraft: '1.21.5'
             fixture: water-shadow-depth-terrain
+          - minecraft: '1.21.5'
+            fixture: skybasic-vertex-execution
+          - minecraft: '1.21.5'
+            fixture: skytextured-stage-variants
           - minecraft: '1.21.9'
             fixture: entity-mrt
           - minecraft: '1.21.9'
@@ -242,6 +266,10 @@ jobs:
             fixture: normal-atlas-animated
           - minecraft: '1.21.9'
             fixture: water-shadow-depth-terrain
+          - minecraft: '1.21.9'
+            fixture: skybasic-vertex-execution
+          - minecraft: '1.21.9'
+            fixture: skytextured-stage-variants
           - minecraft: '1.21.10'
             fixture: entity-mrt
           - minecraft: '1.21.10'
@@ -256,6 +284,10 @@ jobs:
             fixture: normal-atlas-animated
           - minecraft: '1.21.10'
             fixture: water-shadow-depth-terrain
+          - minecraft: '1.21.10'
+            fixture: skybasic-vertex-execution
+          - minecraft: '1.21.10'
+            fixture: skytextured-stage-variants
     runs-on: ubuntu-24.04
     timeout-minutes: 26
     steps:
