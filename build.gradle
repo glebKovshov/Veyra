@@ -502,7 +502,7 @@ if (project.minecraft_version in ['1.21.2', '1.21.3', '1.21.4']) {
                     'FunctionParameterQualifiers', 'GeometryColorSamplers', 'GlslPreprocessor', 'GlslStructTypes',
                     'IrisExtraUniforms', 'IrisFogUniformAdapter', 'IrisRenderStages', 'IrisSmoothedFloat',
                     'IrisUnsetUniforms', 'NarrowFragmentOutputs', 'RenderTargetDirectives',
-                    'ShaderPackLocalUniformRenamer', 'ShaderPackUniformAdapter', 'ShaderSource',
+                    'ShaderPackLocalUniformRenamer', 'ShaderPackUniformAdapter', 'ShaderPreprocessCache', 'ShaderSource',
                     'ShadowColorSampler', 'ShadowDepthSampler', 'TerrainShaderAdapter', 'TerrainVertexShaderAdapter',
                     'UnreachableGlslFunctions', 'UnusedSamplerDeclarations', 'UnusedUniformDeclarations',
                     'UnusedVaryingDeclarations'].collect { "dev/veyra/shader/${it}.java" })
