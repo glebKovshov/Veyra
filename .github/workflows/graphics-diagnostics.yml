@@ -1,0 +1,122 @@
+name: Graphics diagnostics
+
+# Read-only report: no checkout, no execution of code from the tested branch, no write permissions.
+# The pull_request trigger makes the report available while this workflow itself is under review.
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/graphics-diagnostics.yml'
+  workflow_run:
+    workflows: ['Graphics smoke']
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Graphics smoke workflow run ID'
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  report:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Report unsuccessful graphics jobs from every recent attempt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import collections
+          import json
+          import os
+          import urllib.parse
+          import urllib.request
+          from pathlib import Path
+
+          event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+          repo = os.environ["GITHUB_REPOSITORY"]
+          api = os.environ["GITHUB_API_URL"].rstrip("/") + "/repos/" + repo
+          headers = {
+              "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28",
+          }
+
+          def get(path):
+              req = urllib.request.Request(api + path, headers=headers)
+              with urllib.request.urlopen(req, timeout=30) as response:
+                  return json.load(response)
+
+          def pages(path, key):
+              sep = "&" if "?" in path else "?"
+              for page in range(1, 21):
+                  items = get(f"{path}{sep}per_page=100&page={page}")[key]
+                  yield from items
+                  if len(items) < 100:
+                      return
+              raise RuntimeError("Pagination safety limit exceeded")
+
+          kind = os.environ["GITHUB_EVENT_NAME"]
+          if kind == "workflow_run":
+              runs = [event["workflow_run"]]
+          elif kind == "workflow_dispatch":
+              run_id = event["inputs"]["run_id"]
+              if not run_id.isascii() or not run_id.isdecimal():
+                  raise ValueError("run_id must be an ASCII decimal workflow run ID")
+              runs = [get("/actions/runs/" + run_id)]
+          else:
+              pr = event["pull_request"]
+              query = urllib.parse.urlencode({"branch": pr["head"]["ref"], "event": "pull_request"})
+              candidates = pages("/actions/workflows/graphics-smoke.yml/runs?" + query, "workflow_runs")
+              runs = []
+              for run in candidates:
+                  head = run.get("head_repository") or {}
+                  if head.get("full_name") != pr["head"]["repo"]["full_name"]:
+                      continue
+                  runs.append(run)
+                  if len(runs) == 5:
+                      break
+
+          if not runs:
+              print("No Graphics smoke runs found for this pull request.")
+          summary = []
+          for run in runs:
+              if run["name"] != "Graphics smoke":
+                  raise ValueError("Expected a Graphics smoke workflow run")
+              run_id = run["id"]
+              latest = run.get("run_attempt", 1)
+              # Keep the report bounded; include the most recent five attempts, including failed attempts
+              # whose replacement has already started.
+              for attempt in range(max(1, latest - 4), latest + 1):
+                  jobs = list(pages(f"/actions/runs/{run_id}/attempts/{attempt}/jobs", "jobs"))
+                  counts = collections.Counter(job.get("conclusion") or job["status"] for job in jobs)
+                  print(f"Run {run_id} attempt {attempt}: {dict(sorted(counts.items()))}")
+                  summary.append(f"Run {run_id} attempt {attempt}: {dict(sorted(counts.items()))}")
+                  for job in jobs:
+                      conclusion = job.get("conclusion")
+                      if conclusion is None or conclusion in {"success", "skipped"}:
+                          continue
+                      failure = {
+                          "id": job["id"],
+                          "name": job["name"],
+                          "conclusion": conclusion,
+                          "url": job["html_url"],
+                          "failed_steps": [
+                              step["name"] for step in (job.get("steps") or [])
+                              if step.get("conclusion") not in {None, "success", "skipped"}
+                          ],
+                      }
+                      line = "Unsuccessful job: " + json.dumps(failure, ensure_ascii=True)
+                      print(line)
+                      summary.append(line)
+          # Text only, so no job-controlled content becomes executable workflow commands or markup.
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as output:
+              output.write("## Graphics diagnostics\n\n```text\n")
+              output.write("\n".join(summary).replace("`", "'"))
+              output.write("\n```\n")
+          PY
